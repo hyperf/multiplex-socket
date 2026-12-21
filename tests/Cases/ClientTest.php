@@ -18,6 +18,7 @@ use Hyperf\Coroutine\Coroutine;
 use Hyperf\Engine\Channel;
 use Hyperf\Support\Reflection\ClassInvoker;
 use Mockery;
+use Multiplex\ChannelManager;
 use Multiplex\Contract\HasHeartbeatInterface;
 use Multiplex\Contract\PackerInterface;
 use Multiplex\Exception\ChannelClosedException;
@@ -110,6 +111,40 @@ class ClientTest extends AbstractTestCase
             } finally {
                 $client->close();
             }
+        });
+    }
+
+    public function testRecvWithStaleTimeoutErrCode()
+    {
+        $this->runInCoroutine(function () {
+            $chan = new class(1) extends Channel {
+                public function pop(float $timeout = -1): mixed
+                {
+                    // Simulate the newer Swoole versions, which do not reset the errCode on a successful pop.
+                    $this->errCode = SWOOLE_CHANNEL_TIMEOUT;
+
+                    return 'Hello World.';
+                }
+            };
+
+            $this->assertSame('Hello World.', $this->makeClientWithChannel($chan)->recv(1));
+        });
+    }
+
+    public function testRecvWhenChannelClosedWithBufferedData()
+    {
+        $this->runInCoroutine(function () {
+            $chan = new class(1) extends Channel {
+                public function pop(float $timeout = -1): mixed
+                {
+                    // A closed channel can still drain its buffered data.
+                    $this->closed = true;
+
+                    return 'Hello World.';
+                }
+            };
+
+            $this->assertSame('Hello World.', $this->makeClientWithChannel($chan)->recv(1));
         });
     }
 
@@ -308,5 +343,28 @@ class ClientTest extends AbstractTestCase
             $this->assertTrue(microtime(true) - $now > 0.08);
             $this->assertTrue(microtime(true) - $now < 0.2);
         });
+    }
+
+    private function makeClientWithChannel(Channel $chan): Client
+    {
+        return new class($chan) extends Client {
+            public function __construct(Channel $chan)
+            {
+                parent::__construct('127.0.0.1', 9602);
+                $this->set(['heartbeat' => null]);
+                // Keep `loop()` from creating a real connection.
+                $this->chan = new Channel(1);
+                $this->channelManager = new class($chan) extends ChannelManager {
+                    public function __construct(private Channel $chan)
+                    {
+                    }
+
+                    public function get(int $id, bool $initialize = false): ?Channel
+                    {
+                        return $this->chan;
+                    }
+                };
+            }
+        };
     }
 }

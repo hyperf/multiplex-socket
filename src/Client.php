@@ -149,12 +149,16 @@ class Client implements ClientInterface, HasSerializerInterface
 
         try {
             $data = $chan->pop($timeout = $this->config['recv_timeout'] ?? 10);
-            if ($chan->isTimeout()) {
-                throw new RecvTimeoutException(sprintf('Recv channel [%d] pop timeout after %d seconds.', $id, $timeout));
-            }
+            // The errCode is meaningful only when `pop()` failed, because a successful pop
+            // may keep the stale errCode from the previous operation in newer Swoole versions.
+            if ($data === false) {
+                if ($chan->isTimeout()) {
+                    throw new RecvTimeoutException(sprintf('Recv channel [%d] pop timeout after %d seconds.', $id, $timeout));
+                }
 
-            if ($chan->isClosing()) {
-                throw new ChannelClosedException(sprintf('Recv channel [%d] closed.', $id));
+                if ($chan->isClosing()) {
+                    throw new ChannelClosedException(sprintf('Recv channel [%d] closed.', $id));
+                }
             }
         } finally {
             $manager->close($id);
@@ -318,8 +322,10 @@ class Client implements ClientInterface, HasSerializerInterface
                 $client = $this->client;
                 while (true) {
                     $data = $chan->pop();
-                    if ($chan->isClosing()) {
-                        $reason = 'channel closed.';
+                    if ($data === false) {
+                        // Check the errCode only after `pop()` failed. A closed channel can
+                        // still drain its buffered data, and such data should be sent.
+                        $reason = $chan->isClosing() ? 'channel closed.' : 'channel pop failed.';
                         break;
                     }
 
