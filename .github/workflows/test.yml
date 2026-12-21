@@ -18,18 +18,16 @@ jobs:
     strategy:
       matrix:
         os: [ ubuntu-latest ]
-        php-version: [ '8.0', '8.1', '8.2', '8.3' ]
+        php-version: [ '8.1', '8.2', '8.3', '8.4', '8.5' ]
         engine: [ 'swoole' ]
-        swoole-version: [ 'v4.8.11', 'v5.0.3', 'v5.1.2', 'master' ]
+        swoole-version: [ 'v6.1.14', 'v6.2.7', 'v6.3.2' ]
         exclude:
-          - php-version: '8.2'
-            swoole-version: 'v4.8.11'
-          - php-version: '8.3'
-            swoole-version: 'v4.8.11'
-          - php-version: '8.3'
-            swoole-version: 'v5.0.3'
-          - php-version: '8.0'
-            swoole-version: 'master'
+          - php-version: '8.1'
+            swoole-version: 'v6.2.7'
+          - php-version: '8.1'
+            swoole-version: 'v6.3.2'
+          - php-version: '8.5'
+            swoole-version: 'v6.1.14'
       fail-fast: false
       max-parallel: 12
     steps:
@@ -53,7 +51,7 @@ jobs:
           rm swoole.tar.gz
           cd swoole
           phpize
-          ./configure --enable-openssl --enable-http2 --enable-swoole-curl --enable-swoole-json
+          ./configure --enable-swoole-curl
           make -j$(nproc)
           sudo make install
           sudo sh -c "echo extension=swoole > /etc/php/${{ matrix.php-version }}/cli/conf.d/swoole.ini"
